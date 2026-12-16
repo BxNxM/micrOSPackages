@@ -112,8 +112,9 @@ class TestUltrasonicDistancePackage(unittest.TestCase):
     def test_modules_share_trigger_echo_sensor_logic(self):
         self.assertIs(hcsr04.TriggerEchoSensor, rcwl1670.TriggerEchoSensor)
 
-    def test_rcwl1670_measure_mm_uses_trigger_echo_pulse_mode(self):
+    def test_rcwl1670_measure_mm_without_load_uses_lazy_defaults(self):
         self.assertEqual(rcwl1670.measure_mm(), {"mm": 1000 * 100 // 582})
+        self.assertEqual(rcwl1670.pinmap(), {"dist_trig": 32, "dist_echo": 35})
         self.assertEqual(FakePulse.calls, [(35, 1, 40000)])
 
     def test_hcsr04_matches_core_measurement_helpers(self):
@@ -126,7 +127,7 @@ class TestUltrasonicDistancePackage(unittest.TestCase):
         self.assertEqual(rcwl1670.load(), "RCWL-1670 Ultrasonic distance sensor - loaded")
         self.assertEqual(rcwl1670.measure_mm(), {"mm": 1000 * 100 // 582})
         self.assertEqual(rcwl1670.measure_cm(), {"cm": (1000 / 2) / 29.1})
-        self.assertEqual(FakePulse.calls, [(35, 1, 40000), (35, 1, 40000)])
+        self.assertEqual(FakePulse.calls, [(10, 1, 40000), (10, 1, 40000)])
 
     def test_hcsr04_uses_shared_distance_tags_and_defaults(self):
         hcsr04.load()
@@ -136,11 +137,12 @@ class TestUltrasonicDistancePackage(unittest.TestCase):
         self.assertEqual(hcsr04.SENSOR.stabilize_us, 5)
         self.assertEqual(sys.modules["microIO"].BOUND, [("dist_trig", 32), ("dist_echo", 35)])
 
-    def test_rcwl1670_uses_shared_distance_tags_and_defaults(self):
+    def test_rcwl1670_load_uses_shared_distance_tags_and_its_own_defaults(self):
         rcwl1670.load()
-        self.assertEqual(rcwl1670.SENSOR.trig_pin_no, 32)
-        self.assertEqual(rcwl1670.SENSOR.echo_pin_no, 35)
-        self.assertEqual(sys.modules["microIO"].BOUND, [("dist_trig", 32), ("dist_echo", 35)])
+        self.assertEqual(rcwl1670.SENSOR.trig_pin_no, 9)
+        self.assertEqual(rcwl1670.SENSOR.echo_pin_no, 10)
+        self.assertEqual(sys.modules["microIO"].BOUND, [("dist_trig", 9), ("dist_echo", 10)])
+        self.assertEqual(rcwl1670.pinmap(), {"dist_trig": 9, "dist_echo": 10})
 
     def test_measure_timeout_raises_like_core_module(self):
         FakePulse.duration_us = -2
@@ -173,7 +175,7 @@ class TestUltrasonicDistancePackage(unittest.TestCase):
                 "[info] HCSR04 Ultrasonic distance sensor",
             ),
         )
-        rcwl1670.load()
+        rcwl1670.load(trig_pin=32, echo_pin=35)
         self.assertEqual(rcwl1670.pinmap(), {"dist_trig": 32, "dist_echo": 35})
 
         rcwl1670.SENSOR = None

@@ -1,0 +1,55 @@
+name: micrOS Packages CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  validation:
+    name: Package validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Validate package manifests and layouts
+        run: python tools.py -v -q
+
+      # Registry URLs come from origin, which differs on pushes to forks.
+      - name: Check generated manifests and registry for changes
+        if: github.repository == 'BxNxM/micrOSPackages'
+        run: |
+          git ls-files --error-unmatch registry.json
+          python tools.py -u ALL
+          git diff --exit-code
+
+  tests:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Install pytest
+        run: python -m pip install pytest==8.3.5
+
+      - name: Test package tooling
+        id: tooling
+        run: python tools.py -ut _tools
+
+      - name: Run all package unit tests
+        if: ${{ !cancelled() && steps.tooling.outcome != 'skipped' }}
+        run: python tools.py -ut

@@ -1,42 +1,22 @@
-"""Host checks for the LM with the real micrOS password decorator."""
-import importlib.util
+"""Host checks for the LM with the shared micrOS password decorator fixture."""
 from pathlib import Path
 import sys
-from types import ModuleType
 from unittest.mock import Mock
 
 import pytest
 
+from _tools.conftest import micros
+
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT.parents[1] / 'source'
-
-
-def import_file(name, path):
-    spec = importlib.util.spec_from_file_location(name, path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 @pytest.fixture
-def lm(monkeypatch):
-    config = ModuleType('Config')
-    config.cfgget = lambda key: 'test-pass' if key == 'appwd' else None
-    common = ModuleType('Common')
-    common.web_endpoint = Mock(return_value=True)
-    types = ModuleType('Types')
-    types.resolve = lambda commands, widgets=False: commands
-    for module in (config, common, types):
-        monkeypatch.setitem(sys.modules, module.__name__, module)
-    auth = import_file('Auth', SOURCE / 'Auth.py')
-    monkeypatch.setitem(sys.modules, 'Auth', auth)
-    backend = ModuleType('webrepl')
-    backend.listen_s = None
-    backend.start = Mock()
-    backend.stop = Mock()
-    monkeypatch.setitem(sys.modules, 'webrepl', backend)
-    select = ModuleType('select')
-    select.POLLIN = 1
+def lm(micros):
+    micros.module('Config', cfgget={'appwd': 'test-pass'}.get)
+    common = micros.module('Common', web_endpoint=Mock(return_value=True))
+    micros.module('Types', resolve=lambda commands, widgets=False: commands)
+    auth = micros.core('Auth')
+    backend = micros.module('webrepl', listen_s=None, start=Mock(), stop=Mock())
 
     class Poll:
         def register(self, sock, mask):
@@ -47,9 +27,8 @@ def lm(monkeypatch):
             assert timeout == 0  # Status must not block the micrOS event loop.
             return [(self.sock, self.sock.events)] if self.sock.events else []
 
-    select.poll = Poll
-    monkeypatch.setitem(sys.modules, 'select', select)
-    module = import_file('LM_uwebrepl', ROOT / 'package' / 'LM_uwebrepl.py')
+    micros.module('select', POLLIN=1, poll=Poll)
+    module = micros.load('LM_uwebrepl', ROOT / 'package' / 'LM_uwebrepl.py')
     return module, backend, common, auth
 
 
@@ -117,7 +96,7 @@ def test_poll_failure_reports_inactive(lm, monkeypatch, error):
 
 @pytest.mark.parametrize('name', ['enable', 'disable', '_enable_post'])
 @pytest.mark.parametrize('password', [None, 'wrong'])
-def test_mutations_require_real_auth(lm, name, password):
+def test_mutations_require_auth(lm, name, password):
     module, backend, _, auth = lm
     with pytest.raises(auth.AuthRequired):
         getattr(module, name)(pwd=password)

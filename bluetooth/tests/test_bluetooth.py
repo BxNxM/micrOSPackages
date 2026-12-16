@@ -1,4 +1,4 @@
-"""Exercise the BLE transport with real Shell.py and a fake controller."""
+"""Exercise the BLE transport with the shared shell fixture and a fake controller."""
 import asyncio
 import importlib
 import importlib.util
@@ -8,8 +8,9 @@ from types import ModuleType
 
 import pytest
 
+from _tools.conftest import micros
+
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT.parents[1] / 'source'
 
 
 def read_module(name, path):
@@ -91,14 +92,10 @@ def peripheral(lm, name='test'):
 
 
 @pytest.fixture
-def env(monkeypatch):
+def env(monkeypatch, micros):
     config = {'devfid': 'test', 'auth': True, 'appwd': 'secret', 'hwuid': '123'}
     logs = []
-    def module(name, **values):
-        result = ModuleType(name)
-        result.__dict__.update(values)
-        monkeypatch.setitem(sys.modules, name, result)
-        return result
+    module = micros.module
     module('Config', cfgget=lambda key=None: config if key is None else config.get(key),
            cfgput=lambda key, value, **kw: config.update({key: value}) or True)
     module('machine', reset=lambda: None, soft_reset=lambda: None)
@@ -107,16 +104,12 @@ def env(monkeypatch):
     module('Tasks', lm_exec=lambda arg_list: (True, ' '.join(arg_list)))
     module('Debug', syslog=logs.append)
     module('Common', syslog=logs.append)
-    shell = read_module('Shell', SOURCE / 'Shell.py')
-    monkeypatch.setitem(sys.modules, 'Shell', shell)
+    micros.core('Shell')
     radio = Radio()
     module('bluetooth', BLE=lambda: radio,
            UUID=lambda value: bytes.fromhex(value.replace('-', ''))[::-1])
-    for name in tuple(sys.modules):
-        if name == 'Bluetooth':
-            monkeypatch.delitem(sys.modules, name)
     monkeypatch.syspath_prepend(str(ROOT / 'package'))
-    lm = importlib.import_module('Bluetooth')
+    lm = micros.load('Bluetooth', ROOT / 'package' / 'Bluetooth.py')
     lm._test_logs = logs
     return lm, radio, config
 
@@ -171,7 +164,7 @@ async def turns(count=150):
         await asyncio.sleep(0)
 
 
-def test_real_shell_sessions(env):
+def test_shell_sessions(env):
     lm, radio, _ = env
     async def scenario():
         server = peripheral(lm)
@@ -471,7 +464,7 @@ def test_macos_tester_framing_and_disconnect(monkeypatch):
 
 
 @pytest.mark.parametrize('password', ['secret', 'wrong'])
-def test_tester_end_to_end_with_real_shell(env, monkeypatch, password):
+def test_tester_end_to_end_with_shell(env, monkeypatch, password):
     """Connect the actual host tester to the actual wrapper through fake BLE."""
     from argparse import Namespace
     lm, radio, _ = env
